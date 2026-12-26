@@ -2,9 +2,12 @@ package filtered_camera
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1633,4 +1636,97 @@ func TestToSendStaysBoundedWhenNobodyConsumes(t *testing.T) {
 
 	test.That(t, fc.buf.GetToSendLength(), test.ShouldEqual, fc.buf.GetMaxToSendImages())
 	test.That(t, fc.buf.GetToSendDropped(), test.ShouldEqual, 1024-fc.buf.GetMaxToSendImages())
+}
+
+// A source camera that is down (e.g. a screenshot camera at the Windows login screen)
+// must not make the data manager log a failed read on every capture tick.
+func TestSourceErrorBecomesNoCaptureToStore(t *testing.T) {
+	logger, logs := logging.NewObservedTestLogger(t)
+	srcErr := errors.New("no user logged in to Windows (machine is at the login screen)")
+	failing := true
+	imgA, _ := camera.NamedImageFromImage(a, "", "image/jpeg", data.Annotations{})
+
+	fc := &filteredCamera{
+		conf:   &Config{WindowSeconds: 10, ImageFrequency: 1.0},
+		logger: logger,
+		buf:    imagebuffer.NewImageBuffer(10, 1.0, 0, 0, logger, false, 0),
+		cam: &inject.Camera{
+			ImagesFunc: func(ctx context.Context, _ []string, _ map[string]interface{}) ([]camera.NamedImage, resource.ResponseMetadata, error) {
+				if failing {
+					return nil, resource.ResponseMetadata{}, srcErr
+				}
+				return []camera.NamedImage{imgA}, resource.ResponseMetadata{CapturedAt: time.Now()}, nil
+			},
+		},
+	}
+	clock := time.Now()
+	fc.sourceErrors.now = func() time.Time { return clock }
+	ctx := context.Background()
+	fromDM := map[string]interface{}{data.FromDMString: true}
+
+	// Outside data capture the caller still sees the real error.
+	_, _, err := fc.Images(ctx, nil, nil)
+	test.That(t, err, test.ShouldEqual, srcErr)
+
+	for i := 0; i < 5; i++ {
+		_, _, err = fc.Images(ctx, nil, fromDM)
+		test.That(t, data.IsNoCaptureToStoreError(err), test.ShouldBeTrue)
+	}
+	test.That(t, logs.FilterMessageSnippet("source camera failed").Len(), test.ShouldEqual, 1)
+
+	clock = clock.Add(sourceErrorReminder)
+	_, _, err = fc.Images(ctx, nil, fromDM)
+	test.That(t, data.IsNoCaptureToStoreError(err), test.ShouldBeTrue)
+	test.That(t, logs.FilterMessageSnippet("still failing").Len(), test.ShouldEqual, 1)
+
+	failing = false
+	_, _, _ = fc.Images(ctx, nil, fromDM)
+	_, _, _ = fc.Images(ctx, nil, fromDM)
+	test.That(t, logs.FilterMessageSnippet("source camera recovered").Len(), test.ShouldEqual, 1)
+}
+
+// Concurrent capture calls against a flapping source must not race on the tracker,
+// and DoCommand reading the stats must not race with capture writing them.
+func TestSourceErrorTrackerConcurrent(t *testing.T) {
+	logger := logging.NewTestLogger(t)
+	imgA, _ := camera.NamedImageFromImage(a, "", "image/jpeg", data.Annotations{})
+	var calls atomic.Int64
+	fc := &filteredCamera{
+		conf:   &Config{WindowSeconds: 10, ImageFrequency: 1.0},
+		logger: logger,
+		buf:    imagebuffer.NewImageBuffer(10, 1.0, 0, 0, logger, false, 0),
+		cam: &inject.Camera{
+			ImagesFunc: func(ctx context.Context, _ []string, _ map[string]interface{}) ([]camera.NamedImage, resource.ResponseMetadata, error) {
+				if calls.Add(1)%2 == 0 {
+					return nil, resource.ResponseMetadata{}, errors.New("source down")
+				}
+				return []camera.NamedImage{imgA}, resource.ResponseMetadata{CapturedAt: time.Now()}, nil
+			},
+		},
+		otherVisionServices: []vision.Service{getDummyVisionService()},
+	}
+	ctx := context.Background()
+	var wg sync.WaitGroup
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func(g int) {
+			defer wg.Done()
+			var extra map[string]interface{}
+			if g%4 != 0 {
+				extra = map[string]interface{}{data.FromDMString: true}
+			}
+			for i := 0; i < 200; i++ {
+				if g == 0 {
+					_, err := fc.DoCommand(ctx, nil)
+					test.That(t, err, test.ShouldBeNil)
+					continue
+				}
+				_, _, err := fc.Images(ctx, nil, extra)
+				if extra != nil && err != nil {
+					test.That(t, data.IsNoCaptureToStoreError(err), test.ShouldBeTrue)
+				}
+			}
+		}(g)
+	}
+	wg.Wait()
 }
