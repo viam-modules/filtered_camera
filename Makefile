@@ -1,6 +1,6 @@
 
 GO_BUILD_ENV :=
-GO_BUILD_FLAGS := -tags no_cgo,osusergo,netgo
+GO_BUILD_FLAGS := -trimpath -tags no_cgo,osusergo,netgo
 MODULE_BINARY := filtered-camera
 
 ifeq ($(VIAM_TARGET_OS), windows)
