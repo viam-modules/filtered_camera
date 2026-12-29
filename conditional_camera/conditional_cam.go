@@ -109,6 +109,8 @@ type conditionalCamera struct {
 	cam     camera.Camera
 	filtSvc resource.Resource
 	buf     *imagebuffer.ImageBuffer
+
+	sourceErrors filtered_camera.SourceErrorTracker
 }
 
 func (cc *conditionalCamera) Name() resource.Name {
@@ -136,13 +138,17 @@ func (cc *conditionalCamera) getBufferedImages() ([]camera.NamedImage, resource.
 
 func (cc *conditionalCamera) images(ctx context.Context, extra map[string]interface{}) ([]camera.NamedImage, resource.ResponseMetadata, error) {
 	images, meta, err := cc.cam.Images(ctx, nil, nil)
-	if err != nil {
+	if !filtered_camera.IsFromDataMgmt(ctx, extra) {
 		return images, meta, err
 	}
-
-	if !filtered_camera.IsFromDataMgmt(ctx, extra) {
-		return images, meta, nil
+	if err != nil {
+		// Still drain a capture window that was open when the source failed.
+		if bufferedImages, bufferedMeta, ok := cc.getBufferedImages(); ok {
+			return bufferedImages, bufferedMeta, nil
+		}
+		return nil, meta, cc.sourceErrors.NoCapture(cc.logger, err)
 	}
+	cc.sourceErrors.Recovered(cc.logger)
 
 	// If we're still within an active capture window, skip filter checks
 	if cc.buf.IsWithinCaptureWindow(meta.CapturedAt) {

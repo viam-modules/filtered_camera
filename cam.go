@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"sync"
 	"time"
 
@@ -246,6 +247,7 @@ type filteredCamera struct {
 	// missingCapturedAtOnce keeps the warning about an unstamped source camera to one
 	// line rather than one per captured frame.
 	missingCapturedAtOnce sync.Once
+	sourceErrors          SourceErrorTracker
 }
 
 // normalizeCapturedAt substitutes wall-clock time when the source camera left
@@ -265,12 +267,17 @@ func (fc *filteredCamera) normalizeCapturedAt(meta resource.ResponseMetadata) re
 }
 
 type imageStats struct {
+	// mu guards total and breakdown: the data capture path writes them while
+	// DoCommand reads them.
+	mu        sync.Mutex
 	total     int
 	breakdown map[string]int
 	startTime time.Time
 }
 
 func (is *imageStats) update(visionService string) {
+	is.mu.Lock()
+	defer is.mu.Unlock()
 	is.total++
 	if is.breakdown == nil {
 		is.breakdown = make(map[string]int)
@@ -282,6 +289,14 @@ func (is *imageStats) update(visionService string) {
 	is.breakdown[visionService]++
 }
 
+// read returns the total and a copy of the breakdown, so the DoCommand reply can be
+// serialized after the lock is released.
+func (is *imageStats) read() (int, map[string]int) {
+	is.mu.Lock()
+	defer is.mu.Unlock()
+	return is.total, maps.Clone(is.breakdown)
+}
+
 func (fc *filteredCamera) formatStats() map[string]interface{} {
 	stats := make(map[string]interface{})
 	stats["accepted"] = make(map[string]interface{})
@@ -291,15 +306,13 @@ func (fc *filteredCamera) formatStats() map[string]interface{} {
 		fc.logger.Errorf("failed to get stats")
 		return nil
 	} else {
-		acceptedStats["total"] = fc.acceptedStats.total
-		acceptedStats["vision"] = fc.acceptedStats.breakdown
+		acceptedStats["total"], acceptedStats["vision"] = fc.acceptedStats.read()
 	}
 	if rejectedStats, ok := stats["rejected"].(map[string]interface{}); !ok {
 		fc.logger.Errorf("failed to get stats")
 		return nil
 	} else {
-		rejectedStats["total"] = fc.rejectedStats.total
-		rejectedStats["vision"] = fc.rejectedStats.breakdown
+		rejectedStats["total"], rejectedStats["vision"] = fc.rejectedStats.read()
 	}
 
 	stats["start_time"] = fc.acceptedStats.startTime.Format(time.RFC1123)
@@ -440,13 +453,17 @@ func (fc *filteredCamera) images(ctx context.Context, filterSourceNames []string
 	defer span.End()
 	// Always call the underlying image source to get fresh images
 	images, meta, err := fc.getSourceImages(ctx, filterSourceNames, extra)
-	if err != nil {
+	if !IsFromDataMgmt(ctx, extra) {
 		return images, meta, err
 	}
-
-	if !IsFromDataMgmt(ctx, extra) {
-		return images, meta, nil
+	if err != nil {
+		// Still drain a capture window that was open when the source failed.
+		if bufferedImages, bufferedMeta, ok := fc.getBufferedImages(); ok {
+			return bufferedImages, bufferedMeta, nil
+		}
+		return nil, meta, fc.sourceErrors.NoCapture(fc.logger, err)
 	}
+	fc.sourceErrors.Recovered(fc.logger)
 	meta = fc.normalizeCapturedAt(meta)
 
 	// If we're still within an active capture window, skip filter checks
