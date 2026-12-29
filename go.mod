@@ -6,7 +6,7 @@ require (
 	github.com/pkg/errors v0.9.1
 	github.com/rhysd/actionlint v1.7.8
 	go.opentelemetry.io/otel v1.47.0
-	go.viam.com/rdk v1.21.0
+	go.viam.com/rdk v1.22.0
 	go.viam.com/test v1.2.5
 	go.viam.com/utils v0.19.0
 )
@@ -238,7 +238,7 @@ require (
 	goji.io v2.0.2+incompatible // indirect
 	golang.org/x/crypto v0.61.0 // indirect
 	golang.org/x/exp v0.0.0-20260611194520-c48552f49976 // indirect
-	golang.org/x/image v0.41.0 // indirect
+	golang.org/x/image v0.43.0 // indirect
 	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/oauth2 v0.37.0 // indirect
