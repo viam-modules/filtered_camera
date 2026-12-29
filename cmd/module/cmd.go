@@ -1,47 +1,17 @@
 package main
 
 import (
-	"context"
-
 	"go.viam.com/rdk/components/camera"
 	"go.viam.com/rdk/module"
+	"go.viam.com/rdk/resource"
 
 	"github.com/viam-modules/filtered_camera"
 	"github.com/viam-modules/filtered_camera/conditional_camera"
 )
 
 func main() {
-
-	err := realMain()
-	if err != nil {
-		panic(err)
-	}
-}
-
-func realMain() error {
-
-	ctx := context.Background()
-
-	myMod, err := module.NewModuleFromArgs(ctx)
-	if err != nil {
-		return err
-	}
-
-	err = myMod.AddModelFromRegistry(ctx, camera.API, filtered_camera.Model)
-	if err != nil {
-		return err
-	}
-
-	err = myMod.AddModelFromRegistry(ctx, camera.API, conditional_camera.Model)
-	if err != nil {
-		return err
-	}
-
-	err = myMod.Start(ctx)
-	defer myMod.Close(ctx)
-	if err != nil {
-		return err
-	}
-	<-ctx.Done()
-	return nil
+	module.ModularMain(
+		resource.APIModel{API: camera.API, Model: filtered_camera.Model},
+		resource.APIModel{API: camera.API, Model: conditional_camera.Model},
+	)
 }
