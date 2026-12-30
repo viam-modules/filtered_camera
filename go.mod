@@ -8,7 +8,7 @@ require (
 	go.opentelemetry.io/otel v1.47.0
 	go.viam.com/rdk v1.22.0
 	go.viam.com/test v1.2.5
-	go.viam.com/utils v0.19.0
+	go.viam.com/utils v0.20.0
 )
 
 require (
@@ -198,8 +198,9 @@ require (
 	github.com/twitchyliquid64/golang-asm v0.15.1 // indirect
 	github.com/uber/jaeger-client-go v2.25.0+incompatible // indirect
 	github.com/ulikunitz/xz v0.5.15 // indirect
-	github.com/viamrobotics/ice/v2 v2.3.40 // indirect
-	github.com/viamrobotics/webrtc/v3 v3.99.17 // indirect
+	github.com/viamrobotics/dtls/v2 v2.2.13 // indirect
+	github.com/viamrobotics/ice/v2 v2.3.42 // indirect
+	github.com/viamrobotics/webrtc/v3 v3.99.18 // indirect
 	github.com/viamrobotics/zeroconf v1.1.0 // indirect
 	github.com/wlynxg/anet v0.0.5 // indirect
 	github.com/xdg-go/pbkdf2 v1.0.0 // indirect
@@ -231,7 +232,7 @@ require (
 	go.uber.org/goleak v1.3.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	go.uber.org/zap v1.28.0 // indirect
-	go.viam.com/api v0.1.625 // indirect
+	go.viam.com/api v0.1.626 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	go.yaml.in/yaml/v4 v4.0.0-rc.2 // indirect
 	go4.org/unsafe/assume-no-moving-gc v0.0.0-20230525183740-e7c30c78aeb2 // indirect
